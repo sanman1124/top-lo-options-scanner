@@ -1,0 +1,23 @@
+# Render Blueprint for Top-Lo Options Scanner.
+# In Render: New > Blueprint, pick this GitHub repo, then enter the values
+# for the four sync: false variables when Render asks.
+services:
+  - type: web
+    name: top-lo-options-scanner
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALPACA_API_KEY_ID
+        sync: false
+      - key: ALPACA_API_SECRET_KEY
+        sync: false
+      - key: FINNHUB_API_KEY
+        sync: false
+      - key: SEC_USER_AGENT
+        sync: false
