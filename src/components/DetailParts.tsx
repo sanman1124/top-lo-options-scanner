@@ -1,9 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { ContractRow, DirectionSnapshot, FundamentalSnapshot } from '../../shared/types';
 import {
-  biasClass, cx, fmtCompact, fmtDateLong, fmtExpiry, fmtIv, fmtPct, fmtPrice, fmtRelative, fmtSigned, fmtStrike, fmtTimeET,
+  biasClass, cx, expiryInfo, expirySentence, fmtCompact, fmtDateLong, fmtIv, fmtPct, fmtPrice, fmtRelative, fmtSigned, fmtStrike, fmtTimeET,
 } from '../format';
 import { DirectionGauge, OutcomeChart } from './Charts';
+import { ExpiryTimeline } from './ExpiryTimeline';
 import {
   IconArrowDownRight, IconArrowUpRight, IconClock, IconExternal, IconInfo, IconLayers, IconMinus, IconX,
 } from './Icons';
@@ -341,6 +342,7 @@ export function ContractDrawer({ row, direction, onClose, onOpenTicker }: {
   onClose: () => void;
   onOpenTicker: (ticker: string) => void;
 }) {
+  const exp = expiryInfo(row.expiry);
   return (
     <Drawer label={`${row.ticker} contract details`} kicker="Contract detail" onClose={onClose} wide>
       <div className="detail-hero">
@@ -351,7 +353,7 @@ export function ContractDrawer({ row, direction, onClose, onOpenTicker }: {
             <span>${fmtStrike(row.strike)}</span>
             <span className="dh-dte">{row.dte} DTE</span>
           </h2>
-          <p className="dh-sub">Expires {fmtDateLong(row.expiry)} · Rank <strong>#{row.rank}</strong> of 100</p>
+          <p className="dh-sub">{expirySentence(exp)} · Rank <strong>#{row.rank}</strong> of 100</p>
           <div className="dh-flags">
             {row.flags.map((flag) => <span key={flag} className="flag-chip">{flag}</span>)}
           </div>
@@ -361,6 +363,8 @@ export function ContractDrawer({ row, direction, onClose, onOpenTicker }: {
           <span>Top-Lo score</span>
         </div>
       </div>
+
+      <ExpiryTimeline expiry={row.expiry} earningsDate={row.earningsDate} />
 
       <ContractorStrip row={row} />
 
@@ -463,15 +467,18 @@ export function TickerDrawer({ direction, topRows, onClose, onOpenContract }: {
           <p className="muted">No {direction.ticker} contract made the top 100 with the current weights and filters.</p>
         ) : (
           <div className="mini-contract-list">
-            {topRows.map((row) => (
-              <button key={row.id} type="button" className="mini-contract" onClick={() => onOpenContract(row.id)}>
-                <span className="mini-rank">#{row.rank}</span>
-                <span className={cx('side-badge', row.type)}>{row.type === 'call' ? 'CALL' : 'PUT'}</span>
-                <span className="mini-strike">${fmtStrike(row.strike)} <small>{fmtExpiry(row.expiry)} · {row.dte}d</small></span>
-                <span className="mini-quote">{fmtPrice(row.bid)} × {fmtPrice(row.ask)}</span>
-                <span className="mini-score">{row.score.toFixed(1)}</span>
-              </button>
-            ))}
+            {topRows.map((row) => {
+              const exp = expiryInfo(row.expiry);
+              return (
+                <button key={row.id} type="button" className="mini-contract" onClick={() => onOpenContract(row.id)}>
+                  <span className="mini-rank">#{row.rank}</span>
+                  <span className={cx('side-badge', row.type)}>{row.type === 'call' ? 'CALL' : 'PUT'}</span>
+                  <span className="mini-strike">${fmtStrike(row.strike)} <small>{exp.dateLabel} · {exp.relative} · {row.dte}d</small></span>
+                  <span className="mini-quote">{fmtPrice(row.bid)} × {fmtPrice(row.ask)}</span>
+                  <span className="mini-score">{row.score.toFixed(1)}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </section>

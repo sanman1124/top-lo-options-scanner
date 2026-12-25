@@ -1,0 +1,49 @@
+/* Expiry dates and expiration timeline */
+
+.scanner-table { min-width: 1250px; }
+.col-expiry { min-width: 166px; }
+.exp-cell { display: flex; flex-direction: column; gap: 3px; min-width: 138px; }
+.exp-date { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; white-space: nowrap; }
+.exp-rel-row { display: flex; align-items: center; gap: 7px; }
+.exp-rel { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.exp-rel.is-soon { color: var(--amber); }
+.exp-track { position: relative; display: block; width: 58px; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); flex: none; }
+.exp-track i { position: absolute; top: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); box-shadow: 0 0 0 2px rgba(201, 242, 92, 0.16); }
+
+/* Expiration timeline in the contract drawer */
+.exp-timeline {
+  margin: 4px 30px 18px; padding: 14px 15px; border: 1px solid var(--line-soft); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.028); display: flex; flex-direction: column; gap: 12px;
+}
+.et-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.et-title { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.et-title svg { color: var(--accent); }
+.et-aside { font-family: var(--mono); font-size: 9.5px; color: var(--accent); }
+.et-track { position: relative; height: 6px; margin: 6px 6px 2px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); }
+.et-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, rgba(201, 242, 92, 0.3), rgba(201, 242, 92, 0.78)); }
+.et-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid #0d1210; }
+.et-dot.is-now { background: var(--accent); }
+.et-dot.is-earnings { background: var(--amber); }
+.et-dot.is-expiry { background: var(--text); }
+.et-points { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.et-points.has-earnings { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+.et-point { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.et-point.is-earnings { align-items: center; text-align: center; }
+.et-point.is-expiry { align-items: flex-end; text-align: right; }
+.et-point span { font-family: var(--mono); font-size: 8px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--dim); }
+.et-point strong { font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--text); }
+.et-point small { font-size: 9.5px; line-height: 1.4; color: var(--muted); }
+.et-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: 11px; overflow: hidden; }
+.et-stat { background: #101612; padding: 9px 11px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.et-stat span { font-family: var(--mono); font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+.et-stat strong { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--text); }
+.et-stat strong em { font-style: normal; font-family: var(--sans); font-size: 9px; color: var(--dim); margin-left: 4px; }
+.et-stat small { font-size: 9px; line-height: 1.45; color: var(--dim); }
+.et-note { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--dim); }
+
+@media (max-width: 720px) {
+  .exp-timeline { margin: 2px 18px 16px; }
+  .et-stats { grid-template-columns: 1fr; }
+  .et-points.has-earnings { grid-template-columns: 1fr; }
+  .et-point.is-earnings, .et-point.is-expiry { align-items: flex-start; text-align: left; }
+}

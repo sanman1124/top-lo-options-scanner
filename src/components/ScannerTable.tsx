@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { ContractRow, DirectionSnapshot, ScanMeta } from '../../shared/types';
-import { cx, fmtCompact, fmtExpiry, fmtInt, fmtIv, fmtPrice, fmtStrike } from '../format';
+import { addMonthsToUtcDay, cx, DAY_MS, expiryInfo, fmtCompact, fmtInt, fmtIv, fmtPrice, fmtStrike, utcDayStart } from '../format';
 import {
   IconArrowDownRight,
   IconChevronLeft,
@@ -9,12 +9,14 @@ import {
   IconSearch,
 } from './Icons';
 
-export type ScannerSort = 'score' | 'volume' | 'voloi' | 'premium' | 'iv' | 'dte';
+export type ScannerSort = 'score' | 'volume' | 'voloi' | 'premium' | 'iv' | 'dte' | 'dte-late';
+export type ExpiryWindow = 'all' | 'week' | 'twoWeeks' | 'month' | 'threeMonths' | 'later';
 
 export interface ScannerFilters {
   side: 'all' | 'call' | 'put';
   ticker: string;
   unusualOnly: boolean;
+  expiryWindow?: ExpiryWindow;
   query: string;
   sort: ScannerSort;
   page: number;
@@ -36,16 +38,33 @@ const SORTS: Array<{ value: ScannerSort; label: string }> = [
   { value: 'voloi', label: 'Volume / open interest' },
   { value: 'premium', label: 'Premium spent' },
   { value: 'iv', label: 'Implied volatility' },
-  { value: 'dte', label: 'Days to expiry' },
+  { value: 'dte', label: 'Expiry: soonest first' },
+  { value: 'dte-late', label: 'Expiry: latest first' },
 ];
 
-function scoreOf(row: ContractRow, sort: ScannerSort): number {
+const EXPIRY_WINDOWS: Array<{ value: ExpiryWindow; label: string }> = [
+  { value: 'all', label: 'Expiry: any time' },
+  { value: 'week', label: 'Expiry: this week (within 7 days)' },
+  { value: 'twoWeeks', label: 'Expiry: within 2 weeks' },
+  { value: 'month', label: 'Expiry: within 1 month' },
+  { value: 'threeMonths', label: 'Expiry: within 3 months' },
+  { value: 'later', label: 'Expiry: later (over 3 months)' },
+];
+
+function scoreOf(row: ContractRow, sort: ScannerSort, todayMs: number): number {
   switch (sort) {
     case 'volume': return row.volume;
     case 'voloi': return row.volumeOiRatio;
     case 'premium': return row.premiumSpent;
     case 'iv': return row.iv;
-    case 'dte': return -row.dte;
+    case 'dte': {
+      const info = expiryInfo(row.expiry, todayMs);
+      return info.ms == null ? -Infinity : -info.ms;
+    }
+    case 'dte-late': {
+      const info = expiryInfo(row.expiry, todayMs);
+      return info.ms == null ? -Infinity : info.ms;
+    }
     default: return row.score;
   }
 }
@@ -72,30 +91,55 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
     return [...set].sort();
   }, [tickers, rows]);
 
+  const todayMs = utcDayStart(Date.now());
+  const maxDaysLeft = useMemo(() => {
+    let max = 1;
+    for (const row of rows) {
+      const info = expiryInfo(row.expiry, todayMs);
+      if (info.daysLeft != null && info.daysLeft > max) max = info.daysLeft;
+    }
+    return max;
+  }, [rows, todayMs]);
+
   const filtered = useMemo(() => {
+    const today = utcDayStart(Date.now());
+    const weekEnd = today + 7 * DAY_MS;
+    const twoWeeksEnd = today + 14 * DAY_MS;
+    const monthEnd = addMonthsToUtcDay(today, 1);
+    const threeMonthsEnd = addMonthsToUtcDay(today, 3);
     const query = filters.query.trim().toLowerCase();
     const list = rows.filter((row) => {
       if (filters.side !== 'all' && row.type !== filters.side) return false;
       if (filters.ticker !== 'all' && row.ticker !== filters.ticker) return false;
       if (filters.unusualOnly && !row.unusual) return false;
+      const expiryWindow = filters.expiryWindow ?? 'all';
+      if (expiryWindow !== 'all') {
+        const info = expiryInfo(row.expiry, today);
+        if (info.ms == null) return false;
+        if (expiryWindow === 'week' && info.ms > weekEnd) return false;
+        if (expiryWindow === 'twoWeeks' && info.ms > twoWeeksEnd) return false;
+        if (expiryWindow === 'month' && info.ms > monthEnd) return false;
+        if (expiryWindow === 'threeMonths' && info.ms > threeMonthsEnd) return false;
+        if (expiryWindow === 'later' && info.ms <= threeMonthsEnd) return false;
+      }
       if (query) {
         const haystack = `${row.ticker} ${row.company} ${row.type} ${row.strike} ${row.expiry} ${row.flags.join(' ')}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       return true;
     });
-    list.sort((a, b) => scoreOf(b, filters.sort) - scoreOf(a, filters.sort) || a.rank - b.rank);
+    list.sort((a, b) => scoreOf(b, filters.sort, today) - scoreOf(a, filters.sort, today) || a.rank - b.rank);
     return list;
-  }, [rows, filters.side, filters.ticker, filters.unusualOnly, filters.query, filters.sort]);
+  }, [rows, filters.side, filters.ticker, filters.unusualOnly, filters.expiryWindow, filters.query, filters.sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / filters.pageSize));
   const page = Math.min(Math.max(1, filters.page), totalPages);
   const start = (page - 1) * filters.pageSize;
   const pageRows = filtered.slice(start, start + filters.pageSize);
   const activeTab = filters.unusualOnly ? 'unusual' : filters.side;
-  const hasFilters = filters.side !== 'all' || filters.ticker !== 'all' || filters.unusualOnly || filters.query.trim() !== '' || filters.sort !== 'score';
+  const hasFilters = filters.side !== 'all' || filters.ticker !== 'all' || filters.unusualOnly || (filters.expiryWindow ?? 'all') !== 'all' || filters.query.trim() !== '' || filters.sort !== 'score';
 
-  const clearFilters = () => onFilters({ side: 'all', ticker: 'all', unusualOnly: false, query: '', sort: 'score', page: 1 });
+  const clearFilters = () => onFilters({ side: 'all', ticker: 'all', unusualOnly: false, expiryWindow: 'all', query: '', sort: 'score', page: 1 });
 
   return (
     <div className="scanner-shell">
@@ -147,6 +191,12 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
             </select>
           </label>
           <label className="select-field">
+            <span className="sr-only">Filter by expiry window</span>
+            <select value={filters.expiryWindow ?? 'all'} onChange={(event) => onFilters({ expiryWindow: event.target.value as ExpiryWindow, page: 1 })}>
+              {EXPIRY_WINDOWS.map((window) => <option key={window.value} value={window.value}>{window.label}</option>)}
+            </select>
+          </label>
+          <label className="select-field">
             <span className="sr-only">Sort contracts</span>
             <select value={filters.sort} onChange={(event) => onFilters({ sort: event.target.value as ScannerSort, page: 1 })}>
               {SORTS.map((sort) => <option key={sort.value} value={sort.value}>Sort: {sort.label}</option>)}
@@ -165,7 +215,7 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
         </div>
       )}
 
-      <div className="table-scroll-hint">Swipe sideways for quotes, IV, DTE and score <span>→</span></div>
+      <div className="table-scroll-hint">Swipe sideways for quotes, IV, expiry timeline and score <span>→</span></div>
       <div className="table-scroll">
         <table className="scanner-table">
           <thead>
@@ -179,12 +229,18 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
               <th className="num" scope="col">Volume</th>
               <th className="num" scope="col">Open int.</th>
               <th className="num" scope="col">IV</th>
+              <th className="col-expiry" scope="col">Expiry timeline</th>
               <th className="num" scope="col">DTE</th>
               <th className="col-score" scope="col">Top-Lo score</th>
             </tr>
           </thead>
           <tbody>
-            {pageRows.map((row) => (
+            {pageRows.map((row) => {
+              const exp = expiryInfo(row.expiry, todayMs);
+              const markerPos = exp.ok && exp.daysLeft != null
+                ? Math.max(4, Math.min(100, (exp.daysLeft / maxDaysLeft) * 100))
+                : null;
+              return (
               <tr
                 key={row.id}
                 className={cx('contract-row', row.unusual && 'is-unusual')}
@@ -196,7 +252,7 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
                   }
                 }}
                 tabIndex={0}
-                aria-label={`Rank ${row.rank}: ${row.ticker} ${fmtStrike(row.strike)} ${row.type}, Top-Lo score ${row.score.toFixed(1)}`}
+                aria-label={`Rank ${row.rank}: ${row.ticker} ${fmtStrike(row.strike)} ${row.type}, expires ${exp.dateLabel}${exp.relative ? ` (${exp.relative})` : ''}, Top-Lo score ${row.score.toFixed(1)}`}
               >
                 <td className="col-rank"><span className={cx('rank-num', row.rank <= 3 && 'is-podium')}>{String(row.rank).padStart(2, '0')}</span></td>
                 <td className="col-ticker">
@@ -213,7 +269,7 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
                     <span className={cx('side-badge', row.type)}>{row.type === 'call' ? 'CALL' : 'PUT'}</span>
                     <strong>${fmtStrike(row.strike)}</strong>
                   </div>
-                  <div className="contract-sub">{fmtExpiry(row.expiry)}{row.flags.length > 0 && <span className="flag-inline"> · {row.flags[0]}</span>}</div>
+                  {row.flags.length > 0 && <div className="contract-sub"><span className="flag-inline">{row.flags[0]}</span></div>}
                 </td>
                 <td className="num">{fmtPrice(row.bid)}</td>
                 <td className="num">{fmtPrice(row.ask)}</td>
@@ -224,7 +280,28 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
                 </td>
                 <td className="num">{fmtInt(row.openInterest)}</td>
                 <td className="num">{fmtIv(row.iv)}</td>
-                <td className="num">{row.dte}<span className="unit">d</span></td>
+                <td className="col-expiry">
+                  <div className="exp-cell">
+                    <strong className="exp-date" title={exp.ok ? `Option expiration date: ${exp.dateLabel}${exp.monthOnly ? ' (month-only date)' : ''}` : `Raw expiry value: ${exp.raw || 'none'}`}>
+                      {exp.dateLabel}
+                    </strong>
+                    {exp.ok ? (
+                      <div className="exp-rel-row">
+                        <span className={cx('exp-rel', exp.daysLeft != null && exp.daysLeft <= 7 && 'is-soon')}>
+                          {exp.monthOnly ? '≈ ' : ''}{exp.relative}
+                        </span>
+                        {markerPos != null && (
+                          <span className="exp-track" title={`${exp.monthOnly ? 'About ' : ''}${exp.daysLeft} days left`}>
+                            <i style={{ left: `${markerPos}%` }} />
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="exp-rel">date not standard</span>
+                    )}
+                  </div>
+                </td>
+                <td className="num" title="Days to expiry">{row.dte}<span className="unit">d</span></td>
                 <td className="col-score">
                   <div className="score-cell">
                     <div className="score-top">
@@ -250,7 +327,8 @@ export function ScannerTable({ rows, tickers, meta, filters, onFilters, onOpenCo
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
